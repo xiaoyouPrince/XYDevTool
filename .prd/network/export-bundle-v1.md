@@ -21,7 +21,7 @@ XYDevTool-Network-YYYYMMDD-HHmmss/
     network_global_scripts.json
     network_global_pre_scripts.json
   mock/
-    network_mock_assets.json
+    network_mock_assets.json   # 含 assets；可选 routeVariantConfigs（响应变体）
   docs/
     api-docs.md
 ```
@@ -53,3 +53,4 @@ XYDevTool-Network-YYYYMMDD-HHmmss/
 | 日期 | 变更 |
 |------|------|
 | 2026-11-17 | 初版定稿并落地 |
+| 2026-11-27 | mock 资产 JSON 可附带 routeVariantConfigs |

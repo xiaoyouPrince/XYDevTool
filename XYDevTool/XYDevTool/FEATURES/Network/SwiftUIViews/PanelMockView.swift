@@ -3,7 +3,9 @@
 //  XYDevTool
 //
 
+import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct PanelMockView: View {
     @EnvironmentObject private var dataModel: NetworkDataModel
@@ -11,6 +13,7 @@ struct PanelMockView: View {
     
     @State private var conflictRoute: MockRoute?
     @State private var overrideRoute: MockRoute?
+    @State private var variantsRoute: MockRoute?
     @State private var showAssets = false
     @State private var showPassthroughExtras = false
     @State private var editingExtractRule: MockExtractRule?
@@ -43,6 +46,9 @@ struct PanelMockView: View {
         }
         .sheet(item: $overrideRoute) { route in
             MockOverrideSheet(route: route, mock: mock)
+        }
+        .sheet(item: $variantsRoute) { route in
+            MockVariantsSheet(route: route, mock: mock)
         }
         .sheet(isPresented: $showAssets) {
             PanelMockAssetsView(mock: mock)
@@ -364,8 +370,8 @@ struct PanelMockView: View {
             mock.passthroughEnabled
                 ? "透传开启：未命中将转发到上游真实环境并写入「透传捕获」历史；请确认上游地址无误。"
                 : (mock.localhostOnly
-                    ? "仅本机模式：只有本机可访问。右键路由可复制或自定义返回。"
-                    : "调试用途：开启后会向局域网暴露当前历史中的接口响应数据。右键路由可复制或自定义返回。"),
+                    ? "仅本机模式：只有本机可访问。右键路由可配置响应变体或多套场景。"
+                    : "调试用途：开启后会向局域网暴露当前历史中的接口响应数据。右键路由可配置响应变体或多套场景。"),
             systemImage: "exclamationmark.triangle"
         )
         .font(.caption)
@@ -422,11 +428,19 @@ struct PanelMockView: View {
                                     conflictRoute = route
                                 }
                             }
+                            Button("响应变体…") {
+                                variantsRoute = route
+                            }
                             Button("自定义返回…") {
                                 overrideRoute = route
                             }
                             Button("保存为资产") {
                                 mock.addAsset(from: route)
+                            }
+                            if route.hasVariants {
+                                Button("清除响应变体", role: .destructive) {
+                                    mock.clearVariants(routeKey: route.routeKey)
+                                }
                             }
                             if route.hasCustomOverride || route.hasAsset {
                                 Button("清除自定义返回", role: .destructive) {
@@ -481,7 +495,14 @@ struct PanelMockView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             
-            if route.hasAsset || route.isAssetOnly {
+            if route.hasVariants {
+                Button("变体 \(route.enabledVariantCount)") {
+                    variantsRoute = route
+                }
+                .buttonStyle(.plain)
+                .font(.caption2)
+                .foregroundStyle(.purple)
+            } else if route.hasAsset || route.isAssetOnly {
                 Text(route.isAssetOnly ? "仅资产" : "资产")
                     .font(.caption2)
                     .foregroundStyle(.blue)
@@ -695,6 +716,392 @@ private struct MockOverrideSheet: View {
             )
         )
         dismiss()
+    }
+}
+
+private struct MockVariantsSheet: View {
+    let route: MockRoute
+    @ObservedObject var mock: NetworkMockController
+    @Environment(\.dismiss) private var dismiss
+    
+    @State private var editingVariant: MockResponseVariant?
+    @State private var isCreatingBlank = false
+    @State private var statusMessage: String?
+    @State private var pendingImportURL: URL?
+    @State private var confirmImport = false
+    
+    private var config: MockRouteVariantConfig? {
+        mock.variantConfig(for: route.routeKey)
+    }
+    
+    private var mode: MockVariantSelectMode {
+        config?.resolvedMode ?? .fixed
+    }
+    
+    private var variants: [MockResponseVariant] {
+        config?.variants ?? []
+    }
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("响应变体")
+                .font(.headline)
+            Text("\(route.method) \(route.displayPath)")
+                .font(.system(.body, design: .monospaced))
+                .foregroundStyle(.secondary)
+            Text("同一路由可配置多套返回；可用场景包 JSON 一键导入/导出（body 为真 JSON，无需 UUID）。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            
+            HStack(spacing: 8) {
+                Button("导入 JSON…") { chooseImport() }
+                Button("导出 JSON…") { exportPack() }
+                    .disabled(variants.isEmpty)
+                Button("复制模板") {
+                    mock.copyVariantPackTemplate(for: route)
+                    statusMessage = "已复制场景包 JSON（含 guide）"
+                }
+                Button("复制 AI 提示词") {
+                    mock.copyVariantPackAIPrompt(for: route)
+                    statusMessage = "已复制：可粘贴到项目侧 AI，生成后整段导入"
+                }
+                Spacer()
+            }
+            .font(.caption)
+            
+            if let statusMessage {
+                Text(statusMessage)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            
+            Picker("选择模式", selection: Binding(
+                get: { mode },
+                set: { mock.setVariantSelectMode(routeKey: route.routeKey, mode: $0) }
+            )) {
+                ForEach(MockVariantSelectMode.allCases) { item in
+                    Text(item.label).tag(item)
+                }
+            }
+            .pickerStyle(.segmented)
+            .disabled(variants.isEmpty)
+            
+            Text(modeHint)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            
+            if variants.isEmpty {
+                Text("尚未配置变体。可导入 JSON、复制模板后编辑再导入，或从当前缓存另存。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 120, alignment: .center)
+            } else {
+                List {
+                    ForEach(variants) { variant in
+                        variantRow(variant)
+                    }
+                }
+                .listStyle(.inset)
+                .frame(minHeight: 200, maxHeight: 280)
+            }
+            
+            HStack {
+                Button("从当前另存") {
+                    mock.addVariantFromCurrent(route: route)
+                }
+                Button("新建空白") {
+                    isCreatingBlank = true
+                    editingVariant = MockResponseVariant(name: "场景 \(variants.count + 1)")
+                }
+                if variants.isEmpty == false {
+                    Button("全部清除", role: .destructive) {
+                        mock.clearVariants(routeKey: route.routeKey)
+                    }
+                }
+                Spacer()
+                Button("关闭") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(16)
+        .frame(width: 560, height: 520)
+        .sheet(item: $editingVariant) { variant in
+            MockVariantEditorSheet(
+                variant: variant,
+                showMatchHint: mode == .matchBody || variant.matchConditions.isEmpty == false,
+                onSave: { updated in
+                    mock.upsertVariant(
+                        routeKey: route.routeKey,
+                        variant: updated,
+                        makeActive: isCreatingBlank && config?.activeVariantId == nil
+                    )
+                    isCreatingBlank = false
+                    editingVariant = nil
+                },
+                onCancel: {
+                    isCreatingBlank = false
+                    editingVariant = nil
+                }
+            )
+        }
+        .confirmationDialog(
+            "导入场景包",
+            isPresented: $confirmImport,
+            titleVisibility: .visible
+        ) {
+            Button("替换本包涉及的路由") {
+                runImport(mode: .replace)
+            }
+            Button("按名称合并变体") {
+                runImport(mode: .merge)
+            }
+            Button("取消", role: .cancel) {
+                pendingImportURL = nil
+            }
+        } message: {
+            Text("包内写了 method/path 的路由会落到对应接口；若省略则应用到当前路由。")
+        }
+    }
+    
+    private func chooseImport() {
+        let panel = NSOpenPanel()
+        panel.title = "导入响应变体场景包 JSON"
+        panel.allowedContentTypes = [.json, .text]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.prompt = "导入"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        pendingImportURL = url
+        confirmImport = true
+    }
+    
+    private func runImport(mode: NetworkMockController.VariantPackImportMode) {
+        guard let url = pendingImportURL else { return }
+        pendingImportURL = nil
+        do {
+            let count = try mock.importVariantPack(
+                from: url,
+                defaultRouteKey: route.routeKey,
+                mode: mode
+            )
+            statusMessage = mode == .replace
+                ? "已替换导入 \(count) 条路由变体"
+                : "已合并导入 \(count) 条路由变体"
+        } catch {
+            statusMessage = "导入失败：\(error.localizedDescription)"
+        }
+    }
+    
+    private func exportPack() {
+        let panel = NSSavePanel()
+        panel.title = "导出响应变体场景包"
+        panel.allowedContentTypes = [.json]
+        panel.canCreateDirectories = true
+        panel.nameFieldStringValue = "mock-variants-\(route.method.lowercased())\(route.path.replacingOccurrences(of: "/", with: "-")).json"
+        panel.prompt = "导出"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try mock.exportVariantPack(routeKey: route.routeKey, to: url)
+            statusMessage = "已导出 \(url.lastPathComponent)"
+        } catch {
+            statusMessage = "导出失败：\(error.localizedDescription)"
+        }
+    }
+    
+    private var modeHint: String {
+        switch mode {
+        case .fixed:
+            return "固定当前：始终返回左侧打勾的那一条（可点「设为当前」切换）。"
+        case .random:
+            return "随机：每次请求在「已启用」变体中随机一条。"
+        case .matchBody:
+            return "按请求匹配：用请求 Body 的 JSON 路径条件命中；都不中则回退「当前」变体。"
+        }
+    }
+    
+    private func variantRow(_ variant: MockResponseVariant) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            Toggle("", isOn: Binding(
+                get: { variant.enabled },
+                set: { enabled in
+                    var next = variant
+                    next.enabled = enabled
+                    mock.upsertVariant(routeKey: route.routeKey, variant: next)
+                }
+            ))
+            .labelsHidden()
+            .toggleStyle(.checkbox)
+            
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(variant.name)
+                        .fontWeight(.medium)
+                    Text("HTTP \(variant.statusCode)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if variant.matchConditions.isEmpty == false {
+                        Text("条件 \(variant.matchConditions.count)")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if variant.note.isEmpty == false {
+                    Text(variant.note)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            
+            Spacer()
+            
+            if config?.activeVariantId == variant.id {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                    .help("当前固定/回退变体")
+            } else {
+                Button("设为当前") {
+                    mock.setActiveVariant(routeKey: route.routeKey, variantId: variant.id)
+                }
+                .buttonStyle(.borderless)
+                .font(.caption)
+            }
+            
+            Button("编辑") {
+                isCreatingBlank = false
+                editingVariant = variant
+            }
+            .buttonStyle(.borderless)
+            
+            Button("复制") {
+                mock.duplicateVariant(routeKey: route.routeKey, variantId: variant.id)
+            }
+            .buttonStyle(.borderless)
+            
+            Button("删除", role: .destructive) {
+                mock.deleteVariant(routeKey: route.routeKey, variantId: variant.id)
+            }
+            .buttonStyle(.borderless)
+        }
+        .opacity(variant.enabled ? 1 : 0.55)
+    }
+}
+
+private struct MockVariantEditorSheet: View {
+    @State var variant: MockResponseVariant
+    let showMatchHint: Bool
+    let onSave: (MockResponseVariant) -> Void
+    let onCancel: () -> Void
+    
+    @State private var statusText: String = "200"
+    @State private var errorMessage: String?
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("编辑变体")
+                .font(.headline)
+            
+            TextField("名称（如：高分完整 / 无血氧 / 业务错误）", text: $variant.name)
+                .textFieldStyle(.roundedBorder)
+            
+            HStack {
+                Text("状态码")
+                TextField("200", text: $statusText)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 80)
+                Text("Content-Type")
+                TextField("application/json", text: $variant.contentType)
+                    .textFieldStyle(.roundedBorder)
+                Toggle("启用", isOn: $variant.enabled)
+                    .toggleStyle(.checkbox)
+            }
+            
+            TextField("备注（可选）", text: $variant.note)
+                .textFieldStyle(.roundedBorder)
+            
+            Text("Body")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            TextEditor(text: $variant.bodyText)
+                .font(.system(.body, design: .monospaced))
+                .border(Color.secondary.opacity(0.3))
+                .frame(minHeight: 160)
+            
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("匹配条件（按请求匹配时使用，同变体内为 AND）")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("加条件") {
+                        variant.matchConditions.append(MockVariantMatchCondition())
+                    }
+                    .font(.caption)
+                }
+                if showMatchHint {
+                    Text("路径示例：sn、data.id、tempSummaryData.structureVersion；期望值按字符串比较（数字也写成 2）。")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                ForEach($variant.matchConditions) { $condition in
+                    HStack {
+                        TextField("JSON 路径", text: $condition.jsonPath)
+                            .textFieldStyle(.roundedBorder)
+                        TextField("期望值", text: $condition.expectedValue)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 120)
+                        Button("删", role: .destructive) {
+                            variant.matchConditions.removeAll { $0.id == condition.id }
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
+            }
+            
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+            
+            HStack {
+                Spacer()
+                Button("取消", action: onCancel)
+                Button("保存") { save() }
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(16)
+        .frame(width: 560, height: 560)
+        .onAppear {
+            statusText = String(variant.statusCode)
+        }
+    }
+    
+    private func save() {
+        guard let code = Int(statusText.trimmingCharacters(in: .whitespacesAndNewlines)),
+              (100...599).contains(code) else {
+            errorMessage = "状态码无效"
+            return
+        }
+        let type = variant.contentType.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard type.isEmpty == false else {
+            errorMessage = "Content-Type 不能为空"
+            return
+        }
+        let name = variant.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard name.isEmpty == false else {
+            errorMessage = "名称不能为空"
+            return
+        }
+        variant.name = name
+        variant.statusCode = code
+        variant.contentType = type
+        variant.matchConditions = variant.matchConditions.filter {
+            $0.jsonPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                || $0.expectedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+        }
+        onSave(variant)
     }
 }
 

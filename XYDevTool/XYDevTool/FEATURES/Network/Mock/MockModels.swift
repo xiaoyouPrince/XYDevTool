@@ -30,6 +30,10 @@ struct MockRoute: Identifiable, Equatable {
     var hasAsset: Bool
     /// 仅由资产产生、历史中无对应请求
     var isAssetOnly: Bool
+    /// 该路由是否配置了响应变体（多场景）
+    var hasVariants: Bool
+    /// 启用中的变体数量（用于列表角标）
+    var enabledVariantCount: Int
     
     var isConflict: Bool { candidates.count > 1 }
     
@@ -103,8 +107,106 @@ struct MockAssetBundle: Codable, Equatable {
     var exportedAt: String
     var settings: MockAssetBundleSettings?
     var assets: [MockAsset]
+    /// 路由响应变体（可选；旧包无此字段）
+    var routeVariantConfigs: [MockRouteVariantConfig]?
     
     static let currentVersion = 1
+}
+
+// MARK: - Response variants（任意路由多场景）
+
+enum MockVariantSelectMode: String, Codable, CaseIterable, Identifiable {
+    case fixed
+    case random
+    case matchBody
+    
+    var id: String { rawValue }
+    
+    var label: String {
+        switch self {
+        case .fixed: return "固定当前"
+        case .random: return "随机"
+        case .matchBody: return "按请求匹配"
+        }
+    }
+}
+
+struct MockVariantMatchCondition: Identifiable, Codable, Equatable {
+    var id: UUID
+    /// 点分 JSON 路径，如 `sn`、`tempSummaryData.structureVersion`
+    var jsonPath: String
+    /// 与路径取值字符串化后比较
+    var expectedValue: String
+    
+    init(
+        id: UUID = UUID(),
+        jsonPath: String = "",
+        expectedValue: String = ""
+    ) {
+        self.id = id
+        self.jsonPath = jsonPath
+        self.expectedValue = expectedValue
+    }
+}
+
+struct MockResponseVariant: Identifiable, Codable, Equatable {
+    var id: UUID
+    var name: String
+    var enabled: Bool
+    var statusCode: Int
+    var contentType: String
+    var bodyText: String
+    /// `matchBody` 模式下：全部条件需满足（AND）
+    var matchConditions: [MockVariantMatchCondition]
+    var note: String
+    
+    init(
+        id: UUID = UUID(),
+        name: String,
+        enabled: Bool = true,
+        statusCode: Int = 200,
+        contentType: String = "application/json",
+        bodyText: String = "{\n\n}",
+        matchConditions: [MockVariantMatchCondition] = [],
+        note: String = ""
+    ) {
+        self.id = id
+        self.name = name
+        self.enabled = enabled
+        self.statusCode = statusCode
+        self.contentType = contentType
+        self.bodyText = bodyText
+        self.matchConditions = matchConditions
+        self.note = note
+    }
+}
+
+struct MockRouteVariantConfig: Identifiable, Codable, Equatable {
+    var id: String { routeKey }
+    var routeKey: String
+    var mode: String
+    var activeVariantId: UUID?
+    var variants: [MockResponseVariant]
+    
+    init(
+        routeKey: String,
+        mode: MockVariantSelectMode = .fixed,
+        activeVariantId: UUID? = nil,
+        variants: [MockResponseVariant] = []
+    ) {
+        self.routeKey = routeKey
+        self.mode = mode.rawValue
+        self.activeVariantId = activeVariantId
+        self.variants = variants
+    }
+    
+    var resolvedMode: MockVariantSelectMode {
+        MockVariantSelectMode(rawValue: mode) ?? .fixed
+    }
+    
+    var enabledVariants: [MockResponseVariant] {
+        variants.filter(\.enabled)
+    }
 }
 
 struct MockAssetBundleSettings: Codable, Equatable {
@@ -225,6 +327,8 @@ struct MockPreferences: Codable, Equatable {
     var extractRules: [MockExtractRule]
     /// 出站 Header 模板：Header 名 → 含 `{{var}}` 的模板
     var outboundHeaderTemplates: [String: String]
+    /// routeKey → 多场景响应变体
+    var routeVariantConfigs: [String: MockRouteVariantConfig]
     
     static let empty = MockPreferences(
         disabledKeys: [],
@@ -243,7 +347,8 @@ struct MockPreferences: Codable, Equatable {
         globalHitMode: MockRouteMode.cache.rawValue,
         routeModes: [:],
         extractRules: [],
-        outboundHeaderTemplates: [:]
+        outboundHeaderTemplates: [:],
+        routeVariantConfigs: [:]
     )
     
     var disabledKeySet: Set<String> {
@@ -283,6 +388,7 @@ struct MockPreferences: Codable, Equatable {
         case routeModes
         case extractRules
         case outboundHeaderTemplates
+        case routeVariantConfigs
     }
     
     init(
@@ -302,7 +408,8 @@ struct MockPreferences: Codable, Equatable {
         globalHitMode: String,
         routeModes: [String: String],
         extractRules: [MockExtractRule],
-        outboundHeaderTemplates: [String: String]
+        outboundHeaderTemplates: [String: String],
+        routeVariantConfigs: [String: MockRouteVariantConfig]
     ) {
         self.disabledKeys = disabledKeys
         self.preferredSourceIds = preferredSourceIds
@@ -321,6 +428,7 @@ struct MockPreferences: Codable, Equatable {
         self.routeModes = routeModes
         self.extractRules = extractRules
         self.outboundHeaderTemplates = outboundHeaderTemplates
+        self.routeVariantConfigs = routeVariantConfigs
     }
     
     init(from decoder: Decoder) throws {
@@ -343,6 +451,19 @@ struct MockPreferences: Codable, Equatable {
         routeModes = try container.decodeIfPresent([String: String].self, forKey: .routeModes) ?? [:]
         extractRules = try container.decodeIfPresent([MockExtractRule].self, forKey: .extractRules) ?? []
         outboundHeaderTemplates = try container.decodeIfPresent([String: String].self, forKey: .outboundHeaderTemplates) ?? [:]
+        routeVariantConfigs = try container.decodeIfPresent(
+            [String: MockRouteVariantConfig].self,
+            forKey: .routeVariantConfigs
+        ) ?? [:]
+    }
+    
+    func variantConfig(for routeKey: String) -> MockRouteVariantConfig? {
+        routeVariantConfigs[routeKey]
+    }
+    
+    func hasActiveVariants(for routeKey: String) -> Bool {
+        guard let config = routeVariantConfigs[routeKey] else { return false }
+        return config.enabledVariants.isEmpty == false
     }
 }
 
@@ -413,6 +534,8 @@ enum MockRouteTable {
             let asset = preferences.assets.first {
                 $0.routeKey(matchQuery: preferences.matchQuery) == key
             }
+            let variantConfig = preferences.routeVariantConfigs[key]
+            let enabledVariantCount = variantConfig?.enabledVariants.count ?? 0
             
             return MockRoute(
                 method: parsed.method,
@@ -424,7 +547,9 @@ enum MockRouteTable {
                 isEnabled: disabled.contains(key) == false,
                 hasCustomOverride: preferences.overrides[key] != nil,
                 hasAsset: asset != nil,
-                isAssetOnly: false
+                isAssetOnly: false,
+                hasVariants: enabledVariantCount > 0,
+                enabledVariantCount: enabledVariantCount
             )
         }
         
@@ -439,6 +564,8 @@ enum MockRouteTable {
                 body: Data(asset.bodyText.utf8),
                 contentType: asset.contentType
             )
+            let variantConfig = preferences.routeVariantConfigs[key]
+            let enabledVariantCount = variantConfig?.enabledVariants.count ?? 0
             routes.append(
                 MockRoute(
                     method: asset.method,
@@ -450,7 +577,41 @@ enum MockRouteTable {
                     isEnabled: asset.enabled && disabled.contains(key) == false,
                     hasCustomOverride: preferences.overrides[key] != nil,
                     hasAsset: true,
-                    isAssetOnly: true
+                    isAssetOnly: true,
+                    hasVariants: enabledVariantCount > 0,
+                    enabledVariantCount: enabledVariantCount
+                )
+            )
+        }
+        
+        // 仅有变体、尚无历史/资产的路由也出现在列表中
+        let listedKeys = Set(routes.map(\.routeKey))
+        for (key, config) in preferences.routeVariantConfigs {
+            guard listedKeys.contains(key) == false,
+                  config.enabledVariants.isEmpty == false,
+                  let parsed = parseRouteKey(key) else { continue }
+            let first = config.enabledVariants[0]
+            let candidate = MockRouteCandidate(
+                sourceId: first.id.uuidString,
+                sourceName: first.name,
+                statusCode: first.statusCode,
+                body: Data(first.bodyText.utf8),
+                contentType: first.contentType
+            )
+            routes.append(
+                MockRoute(
+                    method: parsed.method,
+                    path: parsed.path,
+                    query: preferences.matchQuery ? parsed.query : nil,
+                    routeKey: key,
+                    candidates: [candidate],
+                    selectedSourceId: candidate.sourceId,
+                    isEnabled: disabled.contains(key) == false,
+                    hasCustomOverride: preferences.overrides[key] != nil,
+                    hasAsset: false,
+                    isAssetOnly: false,
+                    hasVariants: true,
+                    enabledVariantCount: config.enabledVariants.count
                 )
             )
         }
@@ -545,6 +706,77 @@ enum MockRouteTable {
         let parts = withSlash.split(separator: "/", omittingEmptySubsequences: true)
         if parts.isEmpty { return "/" }
         return "/" + parts.joined(separator: "/")
+    }
+}
+
+enum MockVariantResolver {
+    /// 在启用变体中选出一条；无可用变体返回 nil。
+    static func pick(
+        config: MockRouteVariantConfig,
+        requestBody: Data?
+    ) -> (variant: MockResponseVariant, label: String)? {
+        let enabled = config.enabledVariants
+        guard enabled.isEmpty == false else { return nil }
+        
+        switch config.resolvedMode {
+        case .fixed:
+            let variant = fixedVariant(in: config, from: enabled)
+            return (variant, "变体·固定")
+        case .random:
+            let index = Int.random(in: 0..<enabled.count)
+            return (enabled[index], "变体·随机")
+        case .matchBody:
+            if let matched = matchBodyVariant(in: enabled, requestBody: requestBody) {
+                return (matched, "变体·匹配")
+            }
+            let fallback = fixedVariant(in: config, from: enabled)
+            return (fallback, "变体·匹配回退")
+        }
+    }
+    
+    private static func fixedVariant(
+        in config: MockRouteVariantConfig,
+        from enabled: [MockResponseVariant]
+    ) -> MockResponseVariant {
+        if let id = config.activeVariantId,
+           let hit = enabled.first(where: { $0.id == id }) {
+            return hit
+        }
+        if let id = config.activeVariantId,
+           let any = config.variants.first(where: { $0.id == id }),
+           any.enabled {
+            return any
+        }
+        return enabled[0]
+    }
+    
+    private static func matchBodyVariant(
+        in enabled: [MockResponseVariant],
+        requestBody: Data?
+    ) -> MockResponseVariant? {
+        guard let requestBody,
+              requestBody.isEmpty == false,
+              let json = try? JSONSerialization.jsonObject(with: requestBody) else {
+            return nil
+        }
+        for variant in enabled {
+            let conditions = variant.matchConditions.filter {
+                $0.jsonPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+            }
+            guard conditions.isEmpty == false else { continue }
+            let allMatch = conditions.allSatisfy { condition in
+                let path = condition.jsonPath.trimmingCharacters(in: .whitespacesAndNewlines)
+                let expected = condition.expectedValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                let actual = MockUpstreamClient.stringValue(
+                    MockUpstreamClient.value(atPath: path, in: json)
+                ) ?? ""
+                return actual == expected
+            }
+            if allMatch {
+                return variant
+            }
+        }
+        return nil
     }
 }
 

@@ -60,6 +60,7 @@ final class NetworkMockController: NSObject, ObservableObject, NSWindowDelegate 
     var routeModeOverrideCount: Int { preferences.routeModeOverrideCount }
     var extractRules: [MockExtractRule] { preferences.extractRules }
     var outboundHeaderTemplates: [String: String] { preferences.outboundHeaderTemplates }
+    var routeVariantConfigs: [String: MockRouteVariantConfig] { preferences.routeVariantConfigs }
     
     var hitPolicySummary: String {
         let base = "命中默认：\(globalHitMode.label)"
@@ -385,7 +386,7 @@ final class NetworkMockController: NSObject, ObservableObject, NSWindowDelegate 
     }
     
     func addAsset(from route: MockRoute) {
-        let response = resolvedResponse(for: route)
+        let response = baseResolvedResponse(for: route)
         let bodyText = String(data: response.body, encoding: .utf8) ?? "{}"
         upsertAsset(
             MockAsset(
@@ -401,8 +402,240 @@ final class NetworkMockController: NSObject, ObservableObject, NSWindowDelegate 
         )
     }
     
+    // MARK: - Response variants
+    
+    func variantConfig(for routeKey: String) -> MockRouteVariantConfig? {
+        preferences.routeVariantConfigs[routeKey]
+    }
+    
+    func setVariantSelectMode(routeKey: String, mode: MockVariantSelectMode) {
+        var config = preferences.routeVariantConfigs[routeKey]
+            ?? MockRouteVariantConfig(routeKey: routeKey)
+        config.mode = mode.rawValue
+        preferences.routeVariantConfigs[routeKey] = config
+        persistPreferences()
+        reloadRoutes(from: latestRoots)
+    }
+    
+    func setActiveVariant(routeKey: String, variantId: UUID) {
+        guard var config = preferences.routeVariantConfigs[routeKey] else { return }
+        config.activeVariantId = variantId
+        preferences.routeVariantConfigs[routeKey] = config
+        persistPreferences()
+        objectWillChange.send()
+    }
+    
+    func upsertVariant(routeKey: String, variant: MockResponseVariant, makeActive: Bool = false) {
+        var config = preferences.routeVariantConfigs[routeKey]
+            ?? MockRouteVariantConfig(routeKey: routeKey)
+        if let index = config.variants.firstIndex(where: { $0.id == variant.id }) {
+            config.variants[index] = variant
+        } else {
+            config.variants.append(variant)
+        }
+        if makeActive || config.activeVariantId == nil {
+            config.activeVariantId = variant.id
+        }
+        preferences.routeVariantConfigs[routeKey] = config
+        persistPreferences()
+        reloadRoutes(from: latestRoots)
+    }
+    
+    func deleteVariant(routeKey: String, variantId: UUID) {
+        guard var config = preferences.routeVariantConfigs[routeKey] else { return }
+        config.variants.removeAll { $0.id == variantId }
+        if config.activeVariantId == variantId {
+            config.activeVariantId = config.enabledVariants.first?.id ?? config.variants.first?.id
+        }
+        if config.variants.isEmpty {
+            preferences.routeVariantConfigs.removeValue(forKey: routeKey)
+        } else {
+            preferences.routeVariantConfigs[routeKey] = config
+        }
+        persistPreferences()
+        reloadRoutes(from: latestRoots)
+    }
+    
+    func clearVariants(routeKey: String) {
+        preferences.routeVariantConfigs.removeValue(forKey: routeKey)
+        persistPreferences()
+        reloadRoutes(from: latestRoots)
+    }
+    
+    /// 从当前（非变体）解析结果另存为一条变体。
+    @discardableResult
+    func addVariantFromCurrent(route: MockRoute, name: String? = nil) -> MockResponseVariant {
+        let response = baseResolvedResponse(for: route)
+        let bodyText = String(data: response.body, encoding: .utf8) ?? "{}"
+        let existingCount = preferences.routeVariantConfigs[route.routeKey]?.variants.count ?? 0
+        let trimmedName = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let variant = MockResponseVariant(
+            name: trimmedName.isEmpty ? "场景 \(existingCount + 1)" : trimmedName,
+            enabled: true,
+            statusCode: response.statusCode,
+            contentType: response.contentType,
+            bodyText: bodyText
+        )
+        upsertVariant(routeKey: route.routeKey, variant: variant, makeActive: true)
+        return variant
+    }
+    
+    @discardableResult
+    func duplicateVariant(routeKey: String, variantId: UUID) -> MockResponseVariant? {
+        guard let config = preferences.routeVariantConfigs[routeKey],
+              let source = config.variants.first(where: { $0.id == variantId }) else {
+            return nil
+        }
+        let copy = MockResponseVariant(
+            name: "\(source.name) 副本",
+            enabled: source.enabled,
+            statusCode: source.statusCode,
+            contentType: source.contentType,
+            bodyText: source.bodyText,
+            matchConditions: source.matchConditions.map {
+                MockVariantMatchCondition(jsonPath: $0.jsonPath, expectedValue: $0.expectedValue)
+            },
+            note: source.note
+        )
+        upsertVariant(routeKey: routeKey, variant: copy, makeActive: false)
+        return copy
+    }
+    
+    enum VariantPackImportMode {
+        /// 覆盖包内出现的路由变体配置
+        case replace
+        /// 同名变体覆盖，其余追加；模式/当前以包为准
+        case merge
+    }
+    
+    /// 导出场景包：`routeKey == nil` 导出全部路由变体。
+    func exportVariantPack(routeKey: String? = nil, to fileURL: URL) throws {
+        let configs: [MockRouteVariantConfig]
+        if let routeKey {
+            guard let config = preferences.routeVariantConfigs[routeKey],
+                  config.variants.isEmpty == false else {
+                throw VariableResolveError(message: "当前路由尚无变体可导出")
+            }
+            configs = [config]
+        } else {
+            configs = preferences.routeVariantConfigs.values
+                .filter { $0.variants.isEmpty == false }
+                .sorted { $0.routeKey < $1.routeKey }
+            guard configs.isEmpty == false else {
+                throw VariableResolveError(message: "没有可导出的响应变体")
+            }
+        }
+        let pack = MockVariantPackCodec.pack(
+            from: configs,
+            matchQuery: preferences.matchQuery
+        )
+        let data = try MockVariantPackCodec.encode(pack)
+        try data.write(to: fileURL, options: .atomic)
+        logger.event(
+            "mock.variant_pack_export",
+            result: "success",
+            fields: ["routes": String(configs.count)]
+        )
+    }
+    
+    /// 导入人手可写的场景包；也可识别 Mock 资产包里的 `routeVariantConfigs`。
+    @discardableResult
+    func importVariantPack(
+        from fileURL: URL,
+        defaultRouteKey: String?,
+        mode: VariantPackImportMode
+    ) throws -> Int {
+        let data = try Data(contentsOf: fileURL)
+        return try importVariantPack(
+            data: data,
+            defaultRouteKey: defaultRouteKey,
+            mode: mode
+        )
+    }
+    
+    @discardableResult
+    func importVariantPack(
+        data: Data,
+        defaultRouteKey: String?,
+        mode: VariantPackImportMode
+    ) throws -> Int {
+        let configs: [MockRouteVariantConfig]
+        if let pack = try? MockVariantPackCodec.decode(from: data) {
+            configs = try MockVariantPackCodec.configs(
+                from: pack,
+                defaultRouteKey: defaultRouteKey,
+                matchQuery: preferences.matchQuery
+            )
+        } else if let bundle = try? JSONDecoder().decode(MockAssetBundle.self, from: data),
+                  let imported = bundle.routeVariantConfigs,
+                  imported.isEmpty == false {
+            configs = imported
+        } else {
+            throw VariableResolveError(
+                message: "无法识别场景包（需要 version + variants/routes，或含 routeVariantConfigs 的资产包）"
+            )
+        }
+        
+        for config in configs {
+            switch mode {
+            case .replace:
+                preferences.routeVariantConfigs[config.routeKey] = config
+            case .merge:
+                if var existing = preferences.routeVariantConfigs[config.routeKey] {
+                    existing.mode = config.mode
+                    for variant in config.variants {
+                        if let index = existing.variants.firstIndex(where: { $0.name == variant.name }) {
+                            var kept = variant
+                            kept.id = existing.variants[index].id
+                            existing.variants[index] = kept
+                        } else {
+                            existing.variants.append(variant)
+                        }
+                    }
+                    if let active = config.activeVariantId,
+                       let name = config.variants.first(where: { $0.id == active })?.name,
+                       let matched = existing.variants.first(where: { $0.name == name }) {
+                        existing.activeVariantId = matched.id
+                    } else if existing.activeVariantId == nil {
+                        existing.activeVariantId = existing.variants.first?.id
+                    }
+                    preferences.routeVariantConfigs[config.routeKey] = existing
+                } else {
+                    preferences.routeVariantConfigs[config.routeKey] = config
+                }
+            }
+        }
+        
+        persistPreferences()
+        reloadRoutes(from: latestRoots)
+        logger.event(
+            "mock.variant_pack_import",
+            result: "success",
+            fields: [
+                "routes": String(configs.count),
+                "mode": mode == .replace ? "replace" : "merge"
+            ]
+        )
+        return configs.count
+    }
+    
+    func copyVariantPackTemplate(for route: MockRoute) {
+        let pack = MockVariantPackCodec.sampleTemplate(method: route.method, path: route.path)
+        guard let data = try? MockVariantPackCodec.encode(pack),
+              let text = String(data: data, encoding: .utf8) else { return }
+        copyToPasteboard(text)
+    }
+    
+    /// 复制「提示词 + 模板」，方便喂给有项目上下文的 AI 生成可导入 JSON。
+    func copyVariantPackAIPrompt(for route: MockRoute) {
+        copyToPasteboard(
+            MockVariantPackCodec.aiPrompt(method: route.method, path: route.path)
+        )
+    }
+    
     func makeAssetBundle() -> MockAssetBundle {
         let formatter = ISO8601DateFormatter()
+        let variantList = preferences.routeVariantConfigs.values.sorted { $0.routeKey < $1.routeKey }
         return MockAssetBundle(
             version: MockAssetBundle.currentVersion,
             exportedAt: formatter.string(from: Date()),
@@ -412,7 +645,8 @@ final class NetworkMockController: NSObject, ObservableObject, NSWindowDelegate 
                 delayMS: preferences.delayMS,
                 corsEnabled: preferences.corsEnabled
             ),
-            assets: preferences.assets
+            assets: preferences.assets,
+            routeVariantConfigs: variantList.isEmpty ? nil : variantList
         )
     }
     
@@ -425,7 +659,10 @@ final class NetworkMockController: NSObject, ObservableObject, NSWindowDelegate 
         logger.event(
             "mock.assets_export",
             result: "success",
-            fields: ["count": String(bundle.assets.count)]
+            fields: [
+                "count": String(bundle.assets.count),
+                "variants": String(bundle.routeVariantConfigs?.count ?? 0)
+            ]
         )
     }
     
@@ -445,6 +682,11 @@ final class NetworkMockController: NSObject, ObservableObject, NSWindowDelegate 
         switch mode {
         case .replace:
             preferences.assets = bundle.assets
+            if let importedVariants = bundle.routeVariantConfigs {
+                preferences.routeVariantConfigs = Dictionary(
+                    uniqueKeysWithValues: importedVariants.map { ($0.routeKey, $0) }
+                )
+            }
         case .merge:
             for asset in bundle.assets {
                 if let index = preferences.assets.firstIndex(where: {
@@ -455,6 +697,11 @@ final class NetworkMockController: NSObject, ObservableObject, NSWindowDelegate 
                     preferences.assets[index] = asset
                 } else {
                     preferences.assets.append(asset)
+                }
+            }
+            if let importedVariants = bundle.routeVariantConfigs {
+                for config in importedVariants {
+                    preferences.routeVariantConfigs[config.routeKey] = config
                 }
             }
         }
@@ -553,16 +800,8 @@ final class NetworkMockController: NSObject, ObservableObject, NSWindowDelegate 
                 if mode == .passthrough {
                     return (true, route, nil)
                 }
-                let response = self.resolvedResponse(for: route)
-                let hitLabel: String
-                if route.hasAsset || self.asset(forRouteKey: route.routeKey) != nil {
-                    let assetName = self.asset(forRouteKey: route.routeKey)?.name ?? route.sourceName
-                    hitLabel = "\(assetName) (缓存)"
-                } else if route.hasCustomOverride {
-                    hitLabel = "\(route.sourceName) (缓存·自定义)"
-                } else {
-                    hitLabel = "\(route.sourceName) (缓存)"
-                }
+                let response = self.resolvedResponse(for: route, requestBody: request.body)
+                let hitLabel = response.hitLabel
                 self.appendLog(
                     method: request.method,
                     path: logPath,
@@ -576,7 +815,8 @@ final class NetworkMockController: NSObject, ObservableObject, NSWindowDelegate 
                         "method": request.method,
                         "path": logPath,
                         "mode": "cache",
-                        "status": String(response.statusCode)
+                        "status": String(response.statusCode),
+                        "variant": response.variantName ?? ""
                     ]
                 )
                 respond(response.statusCode, response.contentType, response.body, hitLabel)
@@ -734,7 +974,16 @@ final class NetworkMockController: NSObject, ObservableObject, NSWindowDelegate 
         onExtractVariables?(updates)
     }
     
-    private func resolvedResponse(for route: MockRoute) -> (statusCode: Int, contentType: String, body: Data) {
+    private struct ResolvedMockResponse {
+        let statusCode: Int
+        let contentType: String
+        let body: Data
+        let hitLabel: String
+        let variantName: String?
+    }
+    
+    /// 不含变体：资产 > 自定义 > 历史候选（用于另存变体，避免自引用）
+    private func baseResolvedResponse(for route: MockRoute) -> (statusCode: Int, contentType: String, body: Data) {
         if let asset = asset(forRouteKey: route.routeKey), asset.enabled {
             let data = asset.bodyText.data(using: .utf8) ?? Data()
             return (asset.statusCode, asset.contentType, data)
@@ -747,6 +996,41 @@ final class NetworkMockController: NSObject, ObservableObject, NSWindowDelegate 
             return (active.statusCode, active.contentType, active.body)
         }
         return (200, "application/json", Data("{}".utf8))
+    }
+    
+    private func resolvedResponse(
+        for route: MockRoute,
+        requestBody: Data? = nil
+    ) -> ResolvedMockResponse {
+        if let config = preferences.routeVariantConfigs[route.routeKey],
+           let picked = MockVariantResolver.pick(config: config, requestBody: requestBody) {
+            let data = picked.variant.bodyText.data(using: .utf8) ?? Data()
+            return ResolvedMockResponse(
+                statusCode: picked.variant.statusCode,
+                contentType: picked.variant.contentType,
+                body: data,
+                hitLabel: "\(picked.variant.name) (\(picked.label))",
+                variantName: picked.variant.name
+            )
+        }
+        
+        let base = baseResolvedResponse(for: route)
+        let hitLabel: String
+        if route.hasAsset || asset(forRouteKey: route.routeKey) != nil {
+            let assetName = asset(forRouteKey: route.routeKey)?.name ?? route.sourceName
+            hitLabel = "\(assetName) (缓存)"
+        } else if route.hasCustomOverride {
+            hitLabel = "\(route.sourceName) (缓存·自定义)"
+        } else {
+            hitLabel = "\(route.sourceName) (缓存)"
+        }
+        return ResolvedMockResponse(
+            statusCode: base.statusCode,
+            contentType: base.contentType,
+            body: base.body,
+            hitLabel: hitLabel,
+            variantName: nil
+        )
     }
     
     private func missHint(method: String, path: String, query: String?) -> String? {

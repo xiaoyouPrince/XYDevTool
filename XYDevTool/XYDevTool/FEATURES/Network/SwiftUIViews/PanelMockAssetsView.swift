@@ -40,13 +40,13 @@ struct PanelMockAssetsView: View {
                 Button("导出…") {
                     exportAssets()
                 }
-                .disabled(mock.assets.isEmpty)
+                .disabled(mock.assets.isEmpty && mock.routeVariantConfigs.isEmpty)
                 Button("导入…") {
                     chooseImportFile()
                 }
             }
             
-            Text("资产独立于网络历史。导出为统一包 mock/ 目录；导入支持导出包或旧版单文件 JSON。")
+            Text("资产独立于网络历史。导出包 mock/ 含资产与响应变体；人手可写的单路由场景包请在「响应变体」窗导入/导出。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             
