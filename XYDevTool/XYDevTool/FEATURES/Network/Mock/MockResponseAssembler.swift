@@ -12,6 +12,33 @@ enum MockResponseAssembler {
         "_mimeType"
     ]
     
+    /// Mock 出站：合法 JSON 压缩为一行（贴近常见服务端）；非 JSON 原样。编辑态仍可保留格式化文本。
+    static func compactJSONBodyIfNeeded(_ data: Data) -> Data {
+        guard data.isEmpty == false else { return data }
+        guard let object = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) else {
+            return data
+        }
+        if JSONSerialization.isValidJSONObject(object) {
+            return (try? JSONSerialization.data(withJSONObject: object)) ?? data
+        }
+        // 顶层标量等 fragment：保持可解析的紧凑形式
+        if object is NSNull {
+            return Data("null".utf8)
+        }
+        if let number = object as? NSNumber {
+            if CFGetTypeID(number) == CFBooleanGetTypeID() {
+                return Data((number.boolValue ? "true" : "false").utf8)
+            }
+            return Data(number.stringValue.utf8)
+        }
+        if let string = object as? String,
+           let encoded = try? JSONSerialization.data(withJSONObject: [string]),
+           encoded.count >= 2 {
+            return encoded.dropFirst().dropLast()
+        }
+        return data
+    }
+    
     static func assemble(from responseText: String) -> MockAssembledResponse {
         let trimmed = responseText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let data = trimmed.data(using: .utf8),

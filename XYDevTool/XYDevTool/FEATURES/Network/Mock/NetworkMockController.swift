@@ -1008,7 +1008,7 @@ final class NetworkMockController: NSObject, ObservableObject, NSWindowDelegate 
             return ResolvedMockResponse(
                 statusCode: picked.variant.statusCode,
                 contentType: picked.variant.contentType,
-                body: data,
+                body: MockResponseAssembler.compactJSONBodyIfNeeded(data),
                 hitLabel: "\(picked.variant.name) (\(picked.label))",
                 variantName: picked.variant.name
             )
@@ -1027,7 +1027,7 @@ final class NetworkMockController: NSObject, ObservableObject, NSWindowDelegate 
         return ResolvedMockResponse(
             statusCode: base.statusCode,
             contentType: base.contentType,
-            body: base.body,
+            body: MockResponseAssembler.compactJSONBodyIfNeeded(base.body),
             hitLabel: hitLabel,
             variantName: nil
         )
