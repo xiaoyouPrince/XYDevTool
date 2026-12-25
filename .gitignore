@@ -13,10 +13,11 @@ xcuserdata/
 # Swift Package Manager
 .build/
 .swiftpm/
-
-# CocoaPods generated dependencies and workspace
-/XYDevTool/Pods/
-/XYDevTool/XYDevTool.xcworkspace/
+# Global gitignore may hide project.xcworkspace/; keep the SPM lockfile tracked.
+!XYDevTool/XYDevTool.xcodeproj/project.xcworkspace/
+!XYDevTool/XYDevTool.xcodeproj/project.xcworkspace/xcshareddata/
+!XYDevTool/XYDevTool.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/
+!XYDevTool/XYDevTool.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 
 # Local release artifacts
 /dist/

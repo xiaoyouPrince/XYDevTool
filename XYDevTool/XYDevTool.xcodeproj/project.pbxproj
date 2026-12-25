@@ -115,7 +115,8 @@
 		B4F61DC4282AA276006FAC35 /* Network.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = B4F61DC3282AA276006FAC35 /* Network.storyboard */; };
 		B4F61DC8282ABCAD006FAC35 /* XYNetTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4F61DC7282ABCAD006FAC35 /* XYNetTool.swift */; };
 		BE66A9592DA5316400EF6D1C /* ImageInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE66A9582DA5316400EF6D1C /* ImageInspector.swift */; };
-		C40F6CEA7546C13C8E23D087 /* Pods_XYDevTool.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 392AAC5048AEA8AA9E51833E /* Pods_XYDevTool.framework */; };
+		SPM000012F94000000CB9101 /* SDWebImage in Frameworks */ = {isa = PBXBuildFile; productRef = SPM000052F94000000CB9105 /* SDWebImage */; };
+		SPM000022F94000000CB9102 /* SDWebImageSwiftUI in Frameworks */ = {isa = PBXBuildFile; productRef = SPM000062F94000000CB9106 /* SDWebImageSwiftUI */; };
 		E1A100112F90150000CB8A11 /* HelpTopic.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A100012F90150000CB8A01 /* HelpTopic.swift */; };
 		E1A100122F90150000CB8A12 /* HelpDocumentStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A100022F90150000CB8A02 /* HelpDocumentStore.swift */; };
 		E1A100132F90150000CB8A13 /* HelpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A100032F90150000CB8A03 /* HelpView.swift */; };
@@ -156,8 +157,6 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		392AAC5048AEA8AA9E51833E /* Pods_XYDevTool.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_XYDevTool.framework; sourceTree = BUILT_PRODUCTS_DIR; };
-		975D17A7F6E8691978F8836B /* Pods-XYDevTool.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-XYDevTool.release.xcconfig"; path = "Target Support Files/Pods-XYDevTool/Pods-XYDevTool.release.xcconfig"; sourceTree = "<group>"; };
 		B40376D0284DFB1E00284AE0 /* String+XYDev.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "String+XYDev.swift"; sourceTree = "<group>"; };
 		B418953F2C66742100C8CC86 /* CustomTextEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomTextEditor.swift; sourceTree = "<group>"; };
 		B41895772C667C5400C8CC86 /* VDividerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VDividerView.swift; sourceTree = "<group>"; };
@@ -272,7 +271,6 @@
 		B4F61DC7282ABCAD006FAC35 /* XYNetTool.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = XYNetTool.swift; sourceTree = "<group>"; };
 		B4F61DC9282AC4CD006FAC35 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		BE66A9582DA5316400EF6D1C /* ImageInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageInspector.swift; sourceTree = "<group>"; };
-		CA6AF161DDDF8C3A49BF6B5E /* Pods-XYDevTool.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-XYDevTool.debug.xcconfig"; path = "Target Support Files/Pods-XYDevTool/Pods-XYDevTool.debug.xcconfig"; sourceTree = "<group>"; };
 		E1A100012F90150000CB8A01 /* HelpTopic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelpTopic.swift; sourceTree = "<group>"; };
 		E1A100022F90150000CB8A02 /* HelpDocumentStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelpDocumentStore.swift; sourceTree = "<group>"; };
 		E1A100032F90150000CB8A03 /* HelpView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelpView.swift; sourceTree = "<group>"; };
@@ -317,30 +315,14 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				C40F6CEA7546C13C8E23D087 /* Pods_XYDevTool.framework in Frameworks */,
+				SPM000012F94000000CB9101 /* SDWebImage in Frameworks */,
+				SPM000022F94000000CB9102 /* SDWebImageSwiftUI in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		25E23B6A795AEC2B3775538B /* Pods */ = {
-			isa = PBXGroup;
-			children = (
-				CA6AF161DDDF8C3A49BF6B5E /* Pods-XYDevTool.debug.xcconfig */,
-				975D17A7F6E8691978F8836B /* Pods-XYDevTool.release.xcconfig */,
-			);
-			path = Pods;
-			sourceTree = "<group>";
-		};
-		8EF0CD2C281666977082943C /* Frameworks */ = {
-			isa = PBXGroup;
-			children = (
-				392AAC5048AEA8AA9E51833E /* Pods_XYDevTool.framework */,
-			);
-			name = Frameworks;
-			sourceTree = "<group>";
-		};
 		B424ED502CAAEACF00B02C3E /* SwiftUIViews */ = {
 			isa = PBXGroup;
 			children = (
@@ -443,8 +425,6 @@
 			children = (
 				B48BC71E281D074E0093D91F /* XYDevTool */,
 				B48BC71D281D074E0093D91F /* Products */,
-				25E23B6A795AEC2B3775538B /* Pods */,
-				8EF0CD2C281666977082943C /* Frameworks */,
 			);
 			sourceTree = "<group>";
 		};
@@ -796,18 +776,19 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = B48BC72B281D07500093D91F /* Build configuration list for PBXNativeTarget "XYDevTool" */;
 			buildPhases = (
-				ED0CCD223F704BA083947F8B /* Build Target Libraries */,
-				16BB273E102EBD9CD5E8DB02 /* [CP] Check Pods Manifest.lock */,
 				B48BC718281D074E0093D91F /* Sources */,
 				B48BC719281D074E0093D91F /* Frameworks */,
 				B48BC71A281D074E0093D91F /* Resources */,
-				BAEE2CEDCD4049DBFC0A5F6C /* [CP] Embed Pods Frameworks */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 			);
 			name = XYDevTool;
+			packageProductDependencies = (
+				SPM000052F94000000CB9105 /* SDWebImage */,
+				SPM000062F94000000CB9106 /* SDWebImageSwiftUI */,
+			);
 			productName = XYDevTool;
 			productReference = B48BC71C281D074E0093D91F /* XYDevTool.app */;
 			productType = "com.apple.product-type.application";
@@ -837,6 +818,10 @@
 				Base,
 			);
 			mainGroup = B48BC713281D074E0093D91F;
+			packageReferences = (
+				SPM000032F94000000CB9103 /* XCRemoteSwiftPackageReference "SDWebImage" */,
+				SPM000042F94000000CB9104 /* XCRemoteSwiftPackageReference "SDWebImageSwiftUI" */,
+			);
 			productRefGroup = B48BC71D281D074E0093D91F /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -882,48 +867,6 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
-
-/* Begin PBXShellScriptBuildPhase section */
-		16BB273E102EBD9CD5E8DB02 /* [CP] Check Pods Manifest.lock */ = {
-			isa = PBXShellScriptBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputFileListPaths = (
-			);
-			inputPaths = (
-				"${PODS_PODFILE_DIR_PATH}/Podfile.lock",
-				"${PODS_ROOT}/Manifest.lock",
-			);
-			name = "[CP] Check Pods Manifest.lock";
-			outputFileListPaths = (
-			);
-			outputPaths = (
-				"$(DERIVED_FILE_DIR)/Pods-XYDevTool-checkManifestLockResult.txt",
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "diff \"${PODS_PODFILE_DIR_PATH}/Podfile.lock\" \"${PODS_ROOT}/Manifest.lock\" > /dev/null\nif [ $? != 0 ] ; then\n    # print error to STDERR\n    echo \"error: The sandbox is not in sync with the Podfile.lock. Run 'pod install' or update your CocoaPods installation.\" >&2\n    exit 1\nfi\n# This output is used by Xcode 'outputs' to avoid re-running this script phase.\necho \"SUCCESS\" > \"${SCRIPT_OUTPUT_FILE_0}\"\n";
-			showEnvVarsInLog = 0;
-		};
-		BAEE2CEDCD4049DBFC0A5F6C /* [CP] Embed Pods Frameworks */ = {
-			isa = PBXShellScriptBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputFileListPaths = (
-				"${PODS_ROOT}/Target Support Files/Pods-XYDevTool/Pods-XYDevTool-frameworks-${CONFIGURATION}-input-files.xcfilelist",
-			);
-			name = "[CP] Embed Pods Frameworks";
-			outputFileListPaths = (
-				"${PODS_ROOT}/Target Support Files/Pods-XYDevTool/Pods-XYDevTool-frameworks-${CONFIGURATION}-output-files.xcfilelist",
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-XYDevTool/Pods-XYDevTool-frameworks.sh\"\n";
-			showEnvVarsInLog = 0;
-		};
-/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		B48BC718281D074E0093D91F /* Sources */ = {
@@ -1182,7 +1125,6 @@
 		};
 		B48BC72C281D07500093D91F /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = CA6AF161DDDF8C3A49BF6B5E /* Pods-XYDevTool.debug.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
@@ -1220,7 +1162,6 @@
 		};
 		B48BC72D281D07500093D91F /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 975D17A7F6E8691978F8836B /* Pods-XYDevTool.release.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
@@ -1278,6 +1219,38 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		SPM000032F94000000CB9103 /* XCRemoteSwiftPackageReference "SDWebImage" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/SDWebImage/SDWebImage.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 5.21.7;
+			};
+		};
+		SPM000042F94000000CB9104 /* XCRemoteSwiftPackageReference "SDWebImageSwiftUI" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/SDWebImage/SDWebImageSwiftUI.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 3.1.4;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		SPM000052F94000000CB9105 /* SDWebImage */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = SPM000032F94000000CB9103 /* XCRemoteSwiftPackageReference "SDWebImage" */;
+			productName = SDWebImage;
+		};
+		SPM000062F94000000CB9106 /* SDWebImageSwiftUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = SPM000042F94000000CB9104 /* XCRemoteSwiftPackageReference "SDWebImageSwiftUI" */;
+			productName = SDWebImageSwiftUI;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = B48BC714281D074E0093D91F /* Project object */;
 }

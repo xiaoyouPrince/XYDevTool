@@ -145,6 +145,12 @@ else
   rm -rf "$DMG_ROOT"
   mkdir -p "$DMG_ROOT"
 
+  echo "==> Resolving Swift packages"
+  xcodebuild \
+    -resolvePackageDependencies \
+    "${BUILD_INPUT[@]}" \
+    -scheme "$SCHEME"
+
   echo "==> Building $SCHEME ($CONFIGURATION)"
   xcodebuild \
     "${BUILD_INPUT[@]}" \
