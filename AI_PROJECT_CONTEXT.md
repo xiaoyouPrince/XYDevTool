@@ -20,19 +20,19 @@ If these files conflict, prefer current source code and App Help documents over 
 
 XYDevTool is a macOS developer tool app. Main features include JSON formatting, JSON-to-model generation, AppIcon generation, network request debugging, custom local server, image inspector, QRCode generate/decode, help docs, and local log viewing.
 
-The app is an Xcode/CocoaPods project. Use the workspace as the main entry:
+The app is an Xcode project. Open the project file as the main entry:
 
 ```bash
-XYDevTool/XYDevTool.xcworkspace
+XYDevTool/XYDevTool.xcodeproj
 ```
+
+Image loading uses Swift Package Manager (`SDWebImage` and `SDWebImageSwiftUI`).
 
 ## Build And Verify
 
-Use workspace builds, not only the xcodeproj, because the app depends on CocoaPods frameworks.
-
 ```bash
 xcodebuild \
-  -workspace XYDevTool/XYDevTool.xcworkspace \
+  -project XYDevTool/XYDevTool.xcodeproj \
   -scheme XYDevTool \
   -configuration Debug \
   -derivedDataPath build \

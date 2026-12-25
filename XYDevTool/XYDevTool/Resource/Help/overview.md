@@ -23,7 +23,7 @@
 
 ## 获取与更新
 
-- 源码编译：克隆 [GitHub 仓库](https://github.com/xiaoyouPrince/XYDevTool) 后用 Xcode 打开 `XYDevTool.xcworkspace`
+- 源码编译：克隆 [GitHub 仓库](https://github.com/xiaoyouPrince/XYDevTool) 后用 Xcode 打开 `XYDevTool.xcodeproj`
 - 发布包：见 [Releases](https://github.com/xiaoyouPrince/XYDevTool/releases)
 - 启动时如有新版本，会提示更新
 
