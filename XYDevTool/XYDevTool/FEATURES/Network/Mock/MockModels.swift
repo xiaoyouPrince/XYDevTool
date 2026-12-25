@@ -225,6 +225,16 @@ struct MockAccessLog: Identifiable, Equatable {
     let hitName: String?
     /// 未命中时的补充说明，例如同 path 存在其它 Method
     let hint: String?
+    /// 当次实际返回的 Content-Type（内存快照，不持久化）
+    let contentType: String?
+    /// 当次响应体文本快照（可能截断）
+    let bodyText: String?
+    let bodyTruncated: Bool
+    
+    var hasResponseBody: Bool {
+        guard let bodyText else { return false }
+        return bodyText.isEmpty == false
+    }
     
     init(
         id: UUID = UUID(),
@@ -233,7 +243,10 @@ struct MockAccessLog: Identifiable, Equatable {
         path: String,
         statusCode: Int,
         hitName: String?,
-        hint: String? = nil
+        hint: String? = nil,
+        contentType: String? = nil,
+        bodyText: String? = nil,
+        bodyTruncated: Bool = false
     ) {
         self.id = id
         self.timestamp = timestamp
@@ -242,6 +255,25 @@ struct MockAccessLog: Identifiable, Equatable {
         self.statusCode = statusCode
         self.hitName = hitName
         self.hint = hint
+        self.contentType = contentType
+        self.bodyText = bodyText
+        self.bodyTruncated = bodyTruncated
+    }
+}
+
+enum MockRouteModeFilter: String, CaseIterable, Identifiable {
+    case all
+    case cache
+    case passthrough
+    
+    var id: String { rawValue }
+    
+    var label: String {
+        switch self {
+        case .all: return "全部"
+        case .cache: return "缓存"
+        case .passthrough: return "透传"
+        }
     }
 }
 

@@ -22,6 +22,8 @@ final class NetworkMockController: NSObject, ObservableObject, NSWindowDelegate 
     private var routeMap: [String: MockRoute] = [:]
     private var latestRoots: [HistoryNode] = []
     private let maxLogs = 50
+    /// 访问日志 body 快照上限，避免内存膨胀
+    private let maxLogBodyBytes = 256 * 1024
     private let preferencesKey = "xydev.network.mockPreferences"
     
     /// 网络主窗关闭时回调（用于一并关掉文档/Mock 附属窗）
@@ -807,7 +809,9 @@ final class NetworkMockController: NSObject, ObservableObject, NSWindowDelegate 
                     path: logPath,
                     statusCode: response.statusCode,
                     hitName: hitLabel,
-                    hint: nil
+                    hint: nil,
+                    contentType: response.contentType,
+                    body: response.body
                 )
                 self.logger.event(
                     "mock.hit",
@@ -848,7 +852,9 @@ final class NetworkMockController: NSObject, ObservableObject, NSWindowDelegate 
                 path: logPath,
                 statusCode: 404,
                 hitName: nil,
-                hint: hint
+                hint: hint,
+                contentType: "application/json",
+                body: body
             )
             self.logger.event(
                 "mock.miss",
@@ -888,7 +894,9 @@ final class NetworkMockController: NSObject, ObservableObject, NSWindowDelegate 
                         path: logPath,
                         statusCode: upstreamResult.statusCode,
                         hitName: label,
-                        hint: nil
+                        hint: nil,
+                        contentType: upstreamResult.contentType,
+                        body: upstreamResult.body
                     )
                     self.logger.event(
                         "mock.passthrough",
@@ -937,7 +945,9 @@ final class NetworkMockController: NSObject, ObservableObject, NSWindowDelegate 
                         path: logPath,
                         statusCode: 502,
                         hitName: nil,
-                        hint: message
+                        hint: message,
+                        contentType: "application/json",
+                        body: body
                     )
                     self.logger.event(
                         "mock.passthrough",
@@ -1066,19 +1076,39 @@ final class NetworkMockController: NSObject, ObservableObject, NSWindowDelegate 
         path: String,
         statusCode: Int,
         hitName: String?,
-        hint: String?
+        hint: String?,
+        contentType: String? = nil,
+        body: Data? = nil
     ) {
+        let snapshot = makeLogBodySnapshot(body: body)
         let entry = MockAccessLog(
             method: method,
             path: path,
             statusCode: statusCode,
             hitName: hitName,
-            hint: hint
+            hint: hint,
+            contentType: contentType,
+            bodyText: snapshot.text,
+            bodyTruncated: snapshot.truncated
         )
         accessLogs.insert(entry, at: 0)
         if accessLogs.count > maxLogs {
             accessLogs = Array(accessLogs.prefix(maxLogs))
         }
+    }
+    
+    private func makeLogBodySnapshot(body: Data?) -> (text: String?, truncated: Bool) {
+        guard let body, body.isEmpty == false else {
+            return (nil, false)
+        }
+        let truncated = body.count > maxLogBodyBytes
+        let slice = truncated ? body.prefix(maxLogBodyBytes) : body
+        if let text = String(data: Data(slice), encoding: .utf8) {
+            return (text, truncated)
+        }
+        let encoded = Data(slice).base64EncodedString()
+        let prefix = truncated ? "<binary truncated base64>\n" : "<binary base64>\n"
+        return (prefix + encoded, truncated)
     }
     
     private func refreshStatusText() {

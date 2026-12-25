@@ -14,16 +14,39 @@ struct PanelMockView: View {
     @State private var conflictRoute: MockRoute?
     @State private var overrideRoute: MockRoute?
     @State private var variantsRoute: MockRoute?
+    @State private var inspectedLog: MockAccessLog?
     @State private var showAssets = false
     @State private var showPassthroughExtras = false
     @State private var editingExtractRule: MockExtractRule?
     @State private var headerTemplateDraft = ""
+    @State private var routeModeFilter: MockRouteModeFilter = .all
+    @State private var routeSearchText = ""
+    @State private var routeListHeight: CGFloat = 200
+    @State private var logListHeight: CGFloat = 200
+    @State private var splitDragStart: (route: CGFloat, log: CGFloat)?
     
     private let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm:ss"
         return formatter
     }()
+    
+    private var filteredRoutes: [MockRoute] {
+        mock.routes.filter { route in
+            switch routeModeFilter {
+            case .all:
+                break
+            case .cache:
+                if mock.routeMode(for: route) != .cache { return false }
+            case .passthrough:
+                if mock.routeMode(for: route) != .passthrough { return false }
+            }
+            let keyword = routeSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard keyword.isEmpty == false else { return true }
+            let haystack = "\(route.method) \(route.displayPath) \(route.sourceName)".lowercased()
+            return haystack.contains(keyword.lowercased())
+        }
+    }
     
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -32,6 +55,7 @@ struct PanelMockView: View {
             passthroughSection
             warning
             routeSummary
+            splitHandle
             logSection
             Spacer(minLength: 0)
         }
@@ -50,9 +74,44 @@ struct PanelMockView: View {
         .sheet(item: $variantsRoute) { route in
             MockVariantsSheet(route: route, mock: mock)
         }
+        .sheet(item: $inspectedLog) { log in
+            MockAccessLogDetailSheet(log: log, timeFormatter: timeFormatter)
+        }
         .sheet(isPresented: $showAssets) {
             PanelMockAssetsView(mock: mock)
         }
+    }
+    
+    private var splitHandle: some View {
+        HStack {
+            Spacer()
+            RoundedRectangle(cornerRadius: 2)
+                .fill(Color.secondary.opacity(0.35))
+                .frame(width: 36, height: 4)
+            Spacer()
+        }
+        .frame(height: 10)
+        .contentShape(Rectangle())
+        .help("拖拽调整路由与日志高度")
+        // 使用全局坐标，避免分隔条随布局移动时本地 translation 反馈抖动；
+        // 两侧用同一 delta，总高度不变，避免触顶/触底时一增一减不同步。
+        .gesture(
+            DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .onChanged { value in
+                    if splitDragStart == nil {
+                        splitDragStart = (routeListHeight, logListHeight)
+                    }
+                    guard let start = splitDragStart else { return }
+                    var delta = value.translation.height
+                    delta = min(max(delta, 120 - start.route), 420 - start.route)
+                    delta = min(max(delta, start.log - 480), start.log - 120)
+                    routeListHeight = start.route + delta
+                    logListHeight = start.log - delta
+                }
+                .onEnded { _ in
+                    splitDragStart = nil
+                }
+        )
     }
     
     private var header: some View {
@@ -380,8 +439,8 @@ struct PanelMockView: View {
     
     private var routeSummary: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("路由 \(mock.routes.count) 条")
+            HStack(spacing: 8) {
+                Text(routeCountTitle)
                     .font(.headline)
                 if mock.conflictCount > 0 {
                     Text("冲突 \(mock.conflictCount)")
@@ -392,6 +451,16 @@ struct PanelMockView: View {
                         .clipShape(Capsule())
                 }
                 Spacer()
+                Picker("", selection: $routeModeFilter) {
+                    ForEach(MockRouteModeFilter.allCases) { filter in
+                        Text(filter.label).tag(filter)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 180)
+                TextField("搜索 path / 名称", text: $routeSearchText)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(maxWidth: 200)
             }
             
             if mock.routes.isEmpty {
@@ -402,8 +471,13 @@ struct PanelMockView: View {
                 )
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            } else if filteredRoutes.isEmpty {
+                Text("无匹配路由。可改筛选为「全部」或清空搜索。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(height: routeListHeight, alignment: .topLeading)
             } else {
-                List(mock.routes) { route in
+                List(filteredRoutes) { route in
                     routeRow(route)
                         .contextMenu {
                             Button("复制路径") {
@@ -453,9 +527,16 @@ struct PanelMockView: View {
                         }
                 }
                 .listStyle(.inset)
-                .frame(minHeight: 160, maxHeight: 200)
+                .frame(height: routeListHeight)
             }
         }
+    }
+    
+    private var routeCountTitle: String {
+        if filteredRoutes.count == mock.routes.count {
+            return "路由 \(mock.routes.count) 条"
+        }
+        return "路由 \(mock.routes.count) 条 · 显示 \(filteredRoutes.count)"
     }
     
     private func routeRow(_ route: MockRoute) -> some View {
@@ -527,13 +608,20 @@ struct PanelMockView: View {
     
     private var logSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("访问日志")
-                .font(.headline)
+            HStack {
+                Text("访问日志")
+                    .font(.headline)
+                Text("双击查看当次返回")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
             
             if mock.accessLogs.isEmpty {
                 Text("尚无访问")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .frame(height: logListHeight, alignment: .topLeading)
             } else {
                 List(mock.accessLogs) { log in
                     VStack(alignment: .leading, spacing: 2) {
@@ -552,6 +640,12 @@ struct PanelMockView: View {
                             Text(log.hitName ?? "未命中")
                                 .foregroundStyle(log.hitName == nil ? Color.orange : Color.secondary)
                                 .lineLimit(1)
+                            if log.hasResponseBody {
+                                Image(systemName: "doc.text")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .help("有响应快照，双击查看")
+                            }
                             Text(String(log.statusCode))
                                 .font(.caption.monospaced())
                                 .frame(width: 36, alignment: .trailing)
@@ -563,11 +657,93 @@ struct PanelMockView: View {
                                 .padding(.leading, 116)
                         }
                     }
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) {
+                        inspectedLog = log
+                    }
+                    .contextMenu {
+                        Button("查看响应…") {
+                            inspectedLog = log
+                        }
+                        .disabled(log.hasResponseBody == false && log.hint == nil)
+                        Button("复制路径") {
+                            mock.copyToPasteboard(log.path)
+                        }
+                    }
                 }
                 .listStyle(.inset)
-                .frame(minHeight: 120, maxHeight: 160)
+                .frame(height: logListHeight)
             }
         }
+    }
+}
+
+private struct MockAccessLogDetailSheet: View {
+    let log: MockAccessLog
+    let timeFormatter: DateFormatter
+    @Environment(\.dismiss) private var dismiss
+    
+    private var displayBody: String {
+        guard let raw = log.bodyText, raw.isEmpty == false else {
+            return log.hint ?? "(无响应体)"
+        }
+        if let data = raw.data(using: .utf8),
+           let object = try? JSONSerialization.jsonObject(with: data),
+           JSONSerialization.isValidJSONObject(object),
+           let pretty = try? JSONSerialization.data(
+            withJSONObject: object,
+            options: [.prettyPrinted, .sortedKeys]
+           ),
+           let text = String(data: pretty, encoding: .utf8) {
+            return text
+        }
+        return raw
+    }
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("当次响应")
+                .font(.headline)
+            Text("\(timeFormatter.string(from: log.timestamp))  \(log.method)  \(log.path)")
+                .font(.system(.body, design: .monospaced))
+                .foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                Text("HTTP \(log.statusCode)")
+                Text(log.hitName ?? "未命中")
+                    .foregroundStyle(.secondary)
+                if let contentType = log.contentType, contentType.isEmpty == false {
+                    Text(contentType)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if log.bodyTruncated {
+                    Text("已截断")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+            }
+            
+            ScrollView {
+                Text(displayBody)
+                    .font(.system(.body, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .border(Color.secondary.opacity(0.3))
+            
+            HStack {
+                Button("复制 Body") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(displayBody, forType: .string)
+                }
+                .disabled(log.hasResponseBody == false && log.hint == nil)
+                Spacer()
+                Button("关闭") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(16)
+        .frame(width: 640, height: 480)
     }
 }
 
